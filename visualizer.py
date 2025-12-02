@@ -797,11 +797,6 @@ class SettingsTab(QWidget):
         common_layout.addWidget(self.bloom_checkbox)
         self.viz_settings_layout.addLayout(common_layout)
         
-    def initialize_bloom_state(self, settings_proxy):
-        # Public method to re-initialize bloom state if needed
-        settings = settings_proxy["visualization_settings"].get(self.viz_type, {})
-        self.bloom_checkbox.setChecked(settings.get("enable_bloom", False))
-        
         self.viz_sliders = {} 
         self.viz_labels = {}
 
@@ -872,6 +867,11 @@ class SettingsTab(QWidget):
         self.layout.addWidget(self.viz_settings_group)
         
         self.layout.addStretch(1)
+
+    def initialize_bloom_state(self, settings_proxy):
+        # Public method to re-initialize bloom state if needed
+        settings = settings_proxy["visualization_settings"].get(self.viz_type, {})
+        self.bloom_checkbox.setChecked(settings.get("enable_bloom", False))
 
 
 
@@ -1002,7 +1002,7 @@ class SettingsDialog(QDialog):
             tab.save_preset_button.clicked.connect(self.save_current_preset)
             tab.delete_preset_button.clicked.connect(self.delete_selected_preset)
             tab.new_preset_button.clicked.connect(self.prepare_new_preset)
-            tab.preset_name_edit.textChanged.connect(self._update_preset_button_states)
+            tab.preset_name_edit.textChanged.connect(lambda text, t=tab: self._update_preset_button_states(t))
             for key, button in tab.color_buttons.items():
                 button.clicked.connect(lambda checked=False, k=key: self.select_color(k))
             
@@ -1047,6 +1047,33 @@ class SettingsDialog(QDialog):
          if viz_type == self.tab_widget.currentIndex():
              self.viz_setting_changed.emit(key, value)
 
+    def update_background_image_label(self, path, tab):
+        if path:
+            tab.bg_image_label.setText(os.path.basename(path))
+            tab.bg_image_label.setToolTip(path)
+        else:
+            tab.bg_image_label.setText(self.tr("No image selected"))
+            tab.bg_image_label.setToolTip("")
+
+    def update_background_controls_state(self, enabled, path, tab):
+        tab.select_bg_image_button.setEnabled(enabled)
+        tab.clear_bg_image_button.setEnabled(enabled and bool(path))
+
+    def update_color_preview(self, key, color, tab):
+        if key in tab.color_previews:
+            # Check for valid color
+            if not color.isValid(): color = QColor(0,0,0,0)
+
+            # Update label style
+            r, g, b, a = color.red(), color.green(), color.blue(), color.alpha()
+            # For background, use a checkered pattern if transparent, or just color
+            # But simpler: just set background-color
+            tab.color_previews[key].setStyleSheet(
+                f"QLabel {{ background-color: rgba({r}, {g}, {b}, {a}); border: 1px solid #777; border-radius: 3px; }}"
+            )
+            # Maybe show hex code in text?
+            # tab.color_previews[key].setText(color.name(QColor.NameFormat.HexArgb))
+
     def _load_initial_state(self):
         # General
         self.always_on_top_checkbox.setChecked(self._settings_proxy.get("always_on_top", DEFAULT_ALWAYS_ON_TOP))
@@ -1065,8 +1092,8 @@ class SettingsDialog(QDialog):
             enable_bg = self._settings_proxy.get(f"visualization_{viz_type}/enable_background", DEFAULT_ENABLE_BACKGROUND)
             bg_path = self._settings_proxy.get(f"visualization_{viz_type}/background_image_path", DEFAULT_BACKGROUND_IMAGE_PATH)
             tab.enable_background_checkbox.setChecked(enable_bg)
-            self.update_background_image_label(bg_path)
-            self.update_background_controls_state(enable_bg, bg_path)
+            self.update_background_image_label(bg_path, tab)
+            self.update_background_controls_state(enable_bg, bg_path, tab)
 
             # Load Presets
             self._populate_preset_combobox(tab)
@@ -1115,7 +1142,7 @@ class SettingsDialog(QDialog):
             tab.enable_background_checkbox.setText(self.tr("Enable Background"))
             tab.select_bg_image_button.setText(self.tr("Select Image..."))
             tab.clear_bg_image_button.setText(self.tr("Clear"))
-            self.update_background_image_label(self._settings_proxy.get(f"visualization_{tab.viz_type}/background_image_path", ""))
+            self.update_background_image_label(self._settings_proxy.get(f"visualization_{tab.viz_type}/background_image_path", ""), tab)
 
             tab.preset_select_label.setText(self.tr("Preset:"))
             tab.preset_name_label.setText(self.tr("Preset Name:"))
@@ -1172,7 +1199,7 @@ class SettingsDialog(QDialog):
             # Update BG controls state
             if self.tab_widget.currentIndex() == tab.viz_type:
                  bg_path = self._settings_proxy.get(f"visualization_{tab.viz_type}/background_image_path", "")
-                 self.update_background_controls_state(tab.enable_background_checkbox.isChecked(), bg_path)
+                 self.update_background_controls_state(tab.enable_background_checkbox.isChecked(), bg_path, tab)
         else:
             self._load_default_colors(tab)
 
@@ -1331,7 +1358,7 @@ class SettingsDialog(QDialog):
         if not target_tab: return
         
         bg_path = self._settings_proxy.get(f"visualization_{target_tab.viz_type}/background_image_path", "")
-        self.update_background_controls_state(is_enabled, bg_path)
+        self.update_background_controls_state(is_enabled, bg_path, target_tab)
         if self.tab_widget.currentIndex() == target_tab.viz_type:
              self.enable_background_changed.emit(is_enabled)
 
@@ -1354,7 +1381,7 @@ class SettingsDialog(QDialog):
             
             if key == 'bg' and self.tab_widget.currentIndex() == target_tab.viz_type:
                 bg_path = self._settings_proxy.get(f"visualization_{target_tab.viz_type}/background_image_path", "")
-                self.update_background_controls_state(target_tab.enable_background_checkbox.isChecked(), bg_path)
+                self.update_background_controls_state(target_tab.enable_background_checkbox.isChecked(), bg_path, target_tab)
 
             self._update_preset_button_states(target_tab)
 
@@ -1368,8 +1395,8 @@ class SettingsDialog(QDialog):
         if not target_tab: return
 
         if self._settings_proxy.get(f"visualization_{target_tab.viz_type}/background_image_path", ""):
-            self.update_background_image_label("") # Очищаем метку
-            self.update_background_controls_state(target_tab.enable_background_checkbox.isChecked(), "")
+            self.update_background_image_label("", target_tab) # Очищаем метку
+            self.update_background_controls_state(target_tab.enable_background_checkbox.isChecked(), "", target_tab)
             
             if self.tab_widget.currentIndex() == target_tab.viz_type:
                  self.background_image_changed.emit("") # Отправляем сигнал с пустым путем
@@ -1385,8 +1412,8 @@ class SettingsDialog(QDialog):
         file_path, _ = QFileDialog.getOpenFileName(self, self.tr("Select Background Image"), self._last_image_dir, "Images (*.png *.jpg *.jpeg *.bmp *.webp);;All Files (*)")
         if file_path and os.path.exists(file_path):
             self._last_image_dir = os.path.dirname(file_path)
-            self.update_background_image_label(file_path)
-            self.update_background_controls_state(target_tab.enable_background_checkbox.isChecked(), file_path)
+            self.update_background_image_label(file_path, target_tab)
+            self.update_background_controls_state(target_tab.enable_background_checkbox.isChecked(), file_path, target_tab)
             if self.tab_widget.currentIndex() == target_tab.viz_type:
                  self.background_image_changed.emit(file_path)
 
