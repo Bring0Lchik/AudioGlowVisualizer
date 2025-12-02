@@ -1,0 +1,1 @@
+"C:\Users\admin\OneDrive\Рабочий стол\AudioGlowVisualizer_source\env1\Scripts\python.exe" "C:\Users\admin\OneDrive\Рабочий стол\AudioGlowVisualizer_source\visualizer.py"

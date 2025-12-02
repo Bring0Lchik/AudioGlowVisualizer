@@ -1,0 +1,10 @@
+env1/
+__pycache__/
+*.pyc
+dist/
+build/
+*.log
+err.txt
+out.txt
+.vs/
+*.user
